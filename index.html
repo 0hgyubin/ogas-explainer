@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OGAS 성능 실험 해설</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* 레이아웃: 한 칼럼 실험 노트. 주황 = 표준 GAS(Legacy), 청록 = OGAS. 달성/미달 색은 별도. */
+:root {
+  --bg: #f1f4f3;
+  --surface: #ffffff;
+  --ink: #17211f;
+  --muted: #5a6864;
+  --line: #d3dbd8;
+  --legacy: #b5521a;
+  --ogas: #0a736e;
+  --good: #2c7a4d;
+  --bad: #b0372f;
+  --soft: #e6ebe9;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", "D2Coding", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1514; --surface: #172120; --ink: #e5ecea; --muted: #94a39f; --line: #2a3734;
+    --legacy: #e58d52; --ogas: #4fc4bc; --good: #6fc793; --bad: #f08a80; --soft: #1f2b29;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1514; --surface: #172120; --ink: #e5ecea; --muted: #94a39f; --line: #2a3734;
+  --legacy: #e58d52; --ogas: #4fc4bc; --good: #6fc793; --bad: #f08a80; --soft: #1f2b29;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.65; }
+main { max-width: 900px; margin: 0 auto; padding: 40px 20px 80px; display: flex; flex-direction: column; gap: 56px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.3; margin: 0; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.4rem; font-weight: 700; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; max-width: 66ch; }
+.mono, .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.small { font-size: 0.86rem; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); letter-spacing: 0.02em; }
+header { display: flex; flex-direction: column; gap: 14px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+nav a { font-size: 0.86rem; color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface); }
+nav a:hover { border-color: var(--ogas); color: var(--ogas); }
+section { display: flex; flex-direction: column; gap: 18px; scroll-margin-top: 16px; }
+.sec-head { display: flex; flex-direction: column; gap: 6px; }
+.sec-no { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ogas); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.tag { display: inline-block; font-size: 0.74rem; font-weight: 600; border-radius: 4px; padding: 1px 7px; border: 1px solid currentColor; white-space: nowrap; }
+.tag.good { color: var(--good); } .tag.bad { color: var(--bad); }
+.tag.legacy { color: var(--legacy); } .tag.ogas { color: var(--ogas); }
+.note { font-size: 0.84rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: 10px; max-width: 70ch; }
+button, select { font: inherit; color: var(--ink); background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+button.primary { background: var(--ogas); border-color: var(--ogas); color: var(--surface); font-weight: 600; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--ogas); outline-offset: 2px; }
+input[type="range"] { accent-color: var(--ogas); width: min(320px, 100%); }
+label.sw { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.92rem; }
+label.sw input { accent-color: var(--ogas); width: 17px; height: 17px; }
+
+/* 목표 대비 결과 */
+.score h3 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.score .big { font-family: var(--font-mono); font-size: 1.7rem; font-weight: 600; line-height: 1.1; }
+.track { position: relative; height: 12px; background: var(--soft); border-radius: 3px; }
+.track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.track .range { position: absolute; top: 0; bottom: 0; opacity: 0.45; }
+.track .goal { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
+.track-legend { display: flex; justify-content: space-between; font-size: 0.76rem; color: var(--muted); font-family: var(--font-mono); }
+
+/* 패킷 */
+.lane { display: flex; flex-direction: column; gap: 6px; }
+.lane-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; justify-content: space-between; }
+.wire { display: flex; flex-wrap: wrap; gap: 3px; min-height: 16px; }
+.pkt { display: inline-flex; max-width: 100%; height: 13px; border-radius: 2px; overflow: hidden; outline: 1px solid var(--line); }
+.pkt i { display: block; height: 100%; }
+.seg-h { background: var(--ink); width: 9px; }
+.seg-id { background: var(--muted); width: 4px; }
+.seg-loc { width: 12px; } .seg-loc.q { width: 6px; }
+.seg-hit { width: 14px; opacity: 0.55; } .seg-hit.t { width: 5px; }
+.legacy .seg-loc, .legacy .seg-hit { background: var(--legacy); }
+.ogas .seg-loc, .ogas .seg-hit { background: var(--ogas); }
+.key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--muted); }
+.key span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: 2px; background: var(--c); opacity: var(--o, 1); }
+.key span.free::before { background: transparent; outline: 1.5px solid var(--ogas); outline-offset: -1.5px; }
+.hbar { display: grid; grid-template-columns: 9.5em 1fr 5.5em; gap: 10px; align-items: center; font-size: 0.9rem; }
+.hbar .bar { height: 16px; border-radius: 3px; }
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat b { font-family: var(--font-mono); font-size: 1.25rem; font-weight: 600; }
+
+/* 풀 */
+.cells { display: flex; flex-wrap: wrap; gap: 3px; align-content: flex-start; min-height: 60px; }
+.cell { width: 13px; height: 13px; border-radius: 2px; border: 1.5px solid var(--line); }
+.cell.busy { background: var(--ogas); border-color: var(--ogas); }
+.cell.free { background: transparent; border-color: var(--ogas); }
+.cell.new { background: var(--legacy); border-color: var(--legacy); }
+.cell.reused { background: var(--ogas); border-color: var(--ink); }
+
+/* 측정 통제 */
+.cbar { display: flex; height: 22px; border-radius: 4px; overflow: hidden; background: var(--soft); }
+.cbar .pure { background: var(--ogas); flex: 0 0 55%; }
+.cbar .dirt { background: repeating-linear-gradient(45deg, var(--legacy) 0 5px, transparent 5px 9px); flex: 0 0 var(--w, 25%); transition: flex-basis .35s ease, opacity .35s ease; }
+.cbar .dirt.solid { background: var(--legacy); }
+.cbar.clean .dirt { flex-basis: 0; opacity: 0; }
+.ctl { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ctl:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 0.8rem; background: var(--soft); border-radius: 4px; padding: 2px 9px; }
+
+/* 스윕 */
+.sweep { overflow-x: auto; }
+.sweep table { border-collapse: separate; border-spacing: 4px; font-size: 0.86rem; min-width: 480px; width: 100%; }
+.sweep th { font-weight: 500; color: var(--muted); text-align: left; padding: 2px 6px; font-family: var(--font-mono); font-size: 0.8rem; }
+.sweep td { height: 34px; text-align: center; border-radius: 5px; background: var(--soft); font-family: var(--font-mono); font-size: 0.8rem; border: 1.5px solid transparent; }
+.sweep td.run { border-color: var(--ogas); }
+.sweep td.done { background: var(--ogas); color: var(--surface); }
+.sweep td.abort { background: var(--bad); color: var(--surface); }
+.sweep td.skip { color: var(--muted); border: 1.5px dashed var(--line); background: transparent; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.steps li { font-size: 0.8rem; border: 1px solid var(--line); border-radius: 4px; padding: 2px 9px; color: var(--muted); }
+.steps li.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+pre { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.55; background: var(--soft); border-radius: 6px; padding: 10px 12px; overflow-x: auto; max-height: 190px; overflow-y: auto; white-space: pre; }
+ul.plain { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 6px; max-width: 70ch; }
+footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .cbar .dirt { transition: none; } }
+@media (max-width: 480px) { .hbar { grid-template-columns: 1fr; gap: 3px; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">UE 5.3 소스 빌드 / C++ / 데디케이티드 서버 / 3인 캡스톤 / 2026.03 ~ 06</div>
+  <h1>OGAS 성능 실험 해설</h1>
+  <p>OGAS(Optimized GAS Framework)는 언리얼 엔진 GAS의 메모리 할당과 네트워크 전송 부담을 줄이는 플러그인이다. 같은 게임 콘텐츠를 표준 GAS와 OGAS 두 모드로 돌려 비교했다.</p>
+  <p class="muted">담당한 일은 비교 샘플 구현(공격, 데미지 이펙트, 체력 UI), 실험 설계, 측정 자동화다. 아래 그림은 직접 눌러 볼 수 있다.</p>
+  <nav aria-label="목차">
+    <a href="#result">1 목표와 결과</a>
+    <a href="#packet">2 패킷 배칭</a>
+    <a href="#pool">3 오브젝트 풀링</a>
+    <a href="#control">4 측정 통제</a>
+    <a href="#sweep">5 자동화 스윕</a>
+    <a href="#limits">6 한계</a>
+  </nav>
+</header>
+
+<section id="result">
+  <div class="sec-head"><span class="sec-no">1</span><h2>목표와 결과</h2>
+    <p class="muted">목표 세 개 중 패킷만 달성했다. 검은 세로선이 목표, 막대가 실측이다.</p></div>
+  <div class="grid3">
+    <div class="panel score">
+      <h3>전송 바이트 감소 <span class="tag good">달성</span></h3>
+      <div class="big" style="color:var(--good)">62 ~ 74%</div>
+      <div class="track"><div class="fill" style="width:77.5%;background:var(--good)"></div><div class="range" style="left:77.5%;width:15%;background:var(--good)"></div><div class="goal" style="left:12.5%"></div></div>
+      <div class="track-legend"><span>0</span><span>목표 10%</span><span>80%</span></div>
+      <p class="small muted">레거시 대비. N=25에서 62%, N=250에서 74%.</p>
+    </div>
+    <div class="panel score">
+      <h3>힙 할당 횟수 감소 <span class="tag bad">미달</span></h3>
+      <div class="big" style="color:var(--bad)">13%</div>
+      <div class="track"><div class="fill" style="width:16.25%;background:var(--bad)"></div><div class="goal" style="left:25%"></div></div>
+      <div class="track-legend"><span>0</span><span>목표 20%</span><span>80%</span></div>
+      <p class="small muted">할당 바이트는 약 19% 감소. 풀 hit 비율 80%.</p>
+    </div>
+    <div class="panel score">
+      <h3>평균 FPS 향상 <span class="tag bad">미달</span></h3>
+      <div class="big" style="color:var(--bad)">3.4%</div>
+      <div class="track"><div class="fill" style="width:4.25%;background:var(--bad)"></div><div class="goal" style="left:25%"></div></div>
+      <div class="track-legend"><span>0</span><span>목표 20%</span><span>80%</span></div>
+      <p class="small muted">전체 구성 평균. 최저 FPS는 뚜렷한 개선이 없었다.</p>
+    </div>
+  </div>
+  <p class="note">측정 조건: 구성(모드 × 시나리오 × N)마다 10회 반복한 중앙값. 시드를 고정해 두 모드가 같은 발생 순서를 밟는다. i5-13600K / RTX 4070 Ti, 같은 PC의 루프백.</p>
+</section>
+
+<section id="packet">
+  <div class="sec-head"><span class="sec-no">2</span><h2>패킷 배칭: N번 보내던 것을 한 번에</h2>
+    <p>표준 방식은 타깃마다 RPC를 따로 보낸다. 타깃이 N명이면 제어 헤더도 N번 나간다. OGAS는 타깃 목록을 한 묶음으로 직렬화해 한 번만 보낸다.</p></div>
+  <div class="panel">
+    <div class="row">
+      <label for="pN">타깃 수 N <b class="num" id="pNv">50</b></label>
+      <input type="range" id="pN" min="25" max="250" step="25" value="50">
+    </div>
+    <div class="row">
+      <label class="sw"><input type="checkbox" id="tBatch" checked> 중복 헤더 제거 (배칭)</label>
+      <label class="sw"><input type="checkbox" id="tQuant" checked> 좌표 양자화 (NetQuantize10)</label>
+      <label class="sw"><input type="checkbox" id="tTrim" checked> 불필요한 멤버 제거 (FHitResult)</label>
+    </div>
+    <div class="lane legacy">
+      <div class="lane-head"><h3><span class="tag legacy">Legacy</span> 타깃별 개별 RPC</h3><span class="small muted">송신 <b class="num" id="lSend">50</b>회 / 헤더 <b class="num" id="lHead">50</b>개</span></div>
+      <div class="wire" id="lWire" aria-hidden="true"></div>
+    </div>
+    <div class="lane ogas">
+      <div class="lane-head"><h3><span class="tag ogas">Optimized</span> <span id="oTitle">단일 배칭 송신</span></h3><span class="small muted">송신 <b class="num" id="oSend">1</b>회 / 헤더 <b class="num" id="oHead">1</b>개</span></div>
+      <div class="wire" id="oWire" aria-hidden="true"></div>
+    </div>
+    <div class="key">
+      <span style="--c:var(--ink)">제어 헤더</span>
+      <span style="--c:var(--muted)">타깃 ID</span>
+      <span style="--c:var(--ogas)">좌표</span>
+      <span style="--c:var(--ogas);--o:.55">히트 결과 멤버</span>
+    </div>
+    <p class="note">블록 개수(송신 횟수, 헤더 수)는 실제 구조와 같다. 블록의 폭은 개념을 보여 주는 용도이며 실제 바이트 비율이 아니다.</p>
+  </div>
+  <div class="panel">
+    <h3>실측 (PacketWireSweep, 무부하 트래픽 차감 후)</h3>
+    <div class="row">
+      <div class="stat"><span class="small muted">와이어 바이트, N=25</span><b style="color:var(--good)">−62%</b></div>
+      <div class="stat"><span class="small muted">와이어 바이트, N=250</span><b style="color:var(--good)">−74%</b></div>
+      <div class="stat"><span class="small muted">직렬화 시간, N=250</span><b>약 2.2배 빠름</b></div>
+    </div>
+    <div class="hbar"><span>Legacy 직렬화</span><div class="bar" style="width:100%;background:var(--legacy)"></div><span class="num">43.5 μs</span></div>
+    <div class="hbar"><span>Optimized 직렬화</span><div class="bar" style="width:44.8%;background:var(--ogas)"></div><span class="num">19.5 μs</span></div>
+    <p class="small muted">타깃이 많을수록 반복되던 헤더가 더 많이 사라져 절감률이 커진다.</p>
+  </div>
+</section>
+
+<section id="pool">
+  <div class="sec-head"><span class="sec-no">3</span><h2>오브젝트 풀링: 새로 만들지 않고 돌려쓰기</h2>
+    <p>표준 GAS는 이펙트를 적용할 때마다 GameplayEffectSpec을 힙에 새로 만든다. OGAS는 끝난 이펙트의 객체를 풀에 돌려놓고 다음 적용에 다시 쓴다. 웨이브를 눌러 두 방식의 할당 횟수를 비교해 보자.</p></div>
+  <div class="panel">
+    <div class="row">
+      <label for="scn">시나리오</label>
+      <select id="scn">
+        <option value="mixed">Mixed (셋을 섞음)</option>
+        <option value="instant">Instant (즉시 종료)</option>
+        <option value="duration">Duration (2웨이브 지속)</option>
+        <option value="infinite">Infinite (끝나지 않음)</option>
+      </select>
+      <label for="poolN">타깃 수 <b class="num" id="poolNv">24</b></label>
+      <input type="range" id="poolN" min="8" max="40" step="4" value="24" style="width:150px">
+    </div>
+    <div class="row">
+      <button class="primary" id="waveBtn" type="button">웨이브 적용</button>
+      <button id="poolReset" type="button">초기화</button>
+      <span class="small muted">웨이브 <b class="num" id="waveNo">0</b> / 12</span>
+    </div>
+    <div class="grid2">
+      <div class="lane">
+        <div class="lane-head"><h3><span class="tag legacy">표준 GAS</span> 이번 웨이브의 Spec</h3><span class="small muted">누적 할당 <b class="num" id="gAlloc">0</b></span></div>
+        <div class="cells" id="gCells" aria-hidden="true"></div>
+      </div>
+      <div class="lane">
+        <div class="lane-head"><h3><span class="tag ogas">OGAS</span> 풀</h3><span class="small muted">누적 할당 <b class="num" id="oAlloc">0</b></span></div>
+        <div class="cells" id="oCells" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="stat"><span class="small muted">풀 Hit / Miss</span><b><span id="hit">0</span> / <span id="miss">0</span></b></div>
+      <div class="stat"><span class="small muted">Hit 비율</span><b id="hitRate">0%</b></div>
+      <div class="stat"><span class="small muted">할당 횟수 차이</span><b id="allocDiff">0%</b></div>
+    </div>
+    <div class="key">
+      <span style="--c:var(--legacy)">새로 할당</span>
+      <span style="--c:var(--ogas)">사용 중 (재사용)</span>
+      <span class="free">풀에서 대기</span>
+    </div>
+    <p class="note" id="poolHint">Infinite 이펙트는 객체를 돌려주지 않아 풀이 도울 수 없다. Mixed는 시드, 웨이브, 타깃 번호의 해시로 종류를 정해 두 모드가 같은 순서를 밟는다. 이 그림은 동작 원리 설명용이며 숫자는 아래 실측과 별개다.</p>
+  </div>
+  <div class="panel">
+    <h3>실측 (StressSweepChain, GMalloc 프록시로 GAS 구간만 집계)</h3>
+    <div class="row">
+      <div class="stat"><span class="small muted">힙 할당 횟수</span><b>−13%</b></div>
+      <div class="stat"><span class="small muted">힙 할당 바이트</span><b>약 −19%</b></div>
+      <div class="stat"><span class="small muted">풀 Hit 비율</span><b>80%</b></div>
+      <div class="stat"><span class="small muted">GE 적용 시간, N≥800</span><b style="color:var(--bad)">+9 ~ 16%</b></div>
+    </div>
+    <p class="small muted">할당은 줄었지만 풀을 관리하고 반납하는 비용이 생겼다. 고부하에서는 이 비용이 GE 적용 시간을 늘렸다.</p>
+  </div>
+</section>
+
+<section id="control">
+  <div class="sec-head"><span class="sec-no">4</span><h2>측정 통제: 최적화 효과와 측정 환경 분리하기</h2>
+    <p>처음 잰 값에는 GAS와 무관한 비용이 섞여 있었다. 스위치를 켜면 해당 오염이 측정값에서 빠진다.</p></div>
+  <div class="panel">
+    <div class="ctl">
+      <div class="row"><label class="sw"><input type="checkbox" class="ctlsw" data-bar="cApply"> 로그 끄기</label><span class="small muted">GE 적용 시간 (ApplyMs)</span></div>
+      <div class="cbar" id="cApply"><div class="pure"></div><div class="dirt solid" style="--w:24.75%"></div></div>
+      <p class="small muted">사전 측정에서 로그를 켜면 ApplyMs가 약 45% 늘었다. 막대 비율은 실측이다.</p>
+    </div>
+    <div class="ctl">
+      <div class="row"><label class="sw"><input type="checkbox" class="ctlsw" data-bar="cNet"> 무부하 평균 트래픽 차감</label><span class="small muted">송신 바이트</span></div>
+      <div class="cbar" id="cNet"><div class="pure"></div><div class="dirt"></div></div>
+      <p class="small muted">하트비트와 액터 복제는 GAS와 상관없이 나간다. 부하가 없는 상태의 평균을 먼저 재서 뺐다. FNetBitWriter 직렬화 바이트와 OutTotalBytes 증가분은 따로 기록했다.</p>
+    </div>
+    <div class="ctl">
+      <div class="row"><label class="sw"><input type="checkbox" class="ctlsw" data-bar="cMem"> GMalloc 프록시를 GAS 구간에 한정</label><span class="small muted">힙 할당</span></div>
+      <div class="cbar" id="cMem"><div class="pure"></div><div class="dirt"></div></div>
+      <p class="small muted">렌더링과 오디오도 같은 힙에서 할당한다. GAS 코드가 실행되는 구간의 할당만 집계했다.</p>
+    </div>
+    <div class="ctl">
+      <div class="row"><label class="sw"><input type="checkbox" id="chrono"> C++ chrono로 교차 검증</label><span class="small muted">타이머 신뢰성</span></div>
+      <p class="small" id="chronoOut">FPlatformTime 하나로만 측정 중. 기록 과정의 오류를 확인할 방법이 없다.</p>
+    </div>
+    <div class="key">
+      <span style="--c:var(--ogas)">GAS가 만든 비용</span>
+      <span style="--c:var(--legacy)">섞여 들어온 비용 (빗금은 크기 미표기)</span>
+    </div>
+    <div class="chips" aria-label="고정한 조건">
+      <span>SMT 끔</span><span>affinity / corelimit로 코어 고정</span><span>같은 전원 설정</span><span>루프백 서버</span><span>시드 고정</span><span>10회 반복 중앙값</span>
+    </div>
+  </div>
+</section>
+
+<section id="sweep">
+  <div class="sec-head"><span class="sec-no">5</span><h2>자동화 스윕: 콘솔 명령 하나로 전체 실험</h2>
+    <p>손으로 조작하면 실험 순서와 측정 시간이 매번 달라진다. 스폰부터 CSV 저장까지를 명령 하나로 묶어 시나리오 4종 × 부하 5단계를 자동으로 돌게 했다.</p></div>
+  <div class="panel">
+    <div class="row">
+      <button class="primary" id="runBtn" type="button">StressSweepChain 실행</button>
+      <label class="sw"><input type="checkbox" id="guard"> Infinite, N=800에서 최악 프레임 250ms 초과 상황 넣기</label>
+    </div>
+    <ol class="steps" id="steps">
+      <li>스폰</li><li>타깃 동기화 대기</li><li>측정 (웨이브마다 전 타깃에 GE 적용)</li><li>CSV 1행 기록</li><li>정리</li>
+    </ol>
+    <div class="sweep"><table id="sweepTbl" aria-label="시나리오와 부하 단계"></table></div>
+    <pre id="log" aria-live="polite"></pre>
+    <p class="note">안전가드: 한 단계의 최악 프레임이 250ms를 넘으면 그 시나리오를 중단하고 다음 시나리오로 넘어간다. 이 그림의 표는 진행 순서만 보여 주며 측정값은 담지 않는다.</p>
+  </div>
+  <div class="panel">
+    <h3>PacketWireSweep: 패킷 축은 별도로 잰다</h3>
+    <ul class="plain">
+      <li>N을 25에서 250까지 단계적으로 늘리며, 라운드마다 배경 송신량 → Legacy → Optimized 순서로 와이어 바이트를 잰다.</li>
+      <li>두 송신 사이에 타깃 세트가 바뀐 라운드는 버린다. 같은 대상에게 보낸 것만 비교하기 위해서다.</li>
+      <li>라운드 샘플의 중앙값으로 단계별 한 행을 확정한다.</li>
+    </ul>
+    <pre>절감률 = (1 − (Optimized − 배경) / (Legacy − 배경)) × 100</pre>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="sec-head"><span class="sec-no">6</span><h2>한계와 해석</h2></div>
+  <div class="panel">
+    <ul class="plain">
+      <li>최저 FPS는 두 모드 사이에 뚜렷한 차이가 없었다. N=1600에서는 약 2.5 FPS까지 떨어졌다. 평균 FPS 개선과 순간적인 프레임 정지는 따로 평가했다.</li>
+      <li>고부하(N≥800)에서 GE 적용 시간이 9 ~ 16% 늘어난 것은 풀 관리 비용이다. FPS 감소율과는 다른 지표다.</li>
+      <li>코어 고정이나 전원 설정만으로 변동이 사라진다고 가정하지 않았다. 반복 측정의 중앙값으로 확인했다.</li>
+      <li>패킷 배칭 비교는 게임 모듈의 별도 경로다. 풀링 비교와 구분해서 읽어야 한다.</li>
+    </ul>
+  </div>
+</section>
+
+<footer>표준 GAS와 OGAS는 같은 콘텐츠와 클래스 이름을 쓰고 플러그인/모듈 설정만 바꿔 비교했다. 본문의 수치는 프로젝트 최종 보고서의 측정값이다.</footer>
+</main>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* 2. 패킷 */
+  function seg(cls) { var i = document.createElement('i'); i.className = cls; return i; }
+  function entry(p, quant, trim) {
+    p.appendChild(seg('seg-id'));
+    p.appendChild(seg('seg-loc' + (quant ? ' q' : '')));
+    p.appendChild(seg('seg-hit' + (trim ? ' t' : '')));
+  }
+  function renderPacket() {
+    var n = +$('#pN').value, batch = $('#tBatch').checked, quant = $('#tQuant').checked, trim = $('#tTrim').checked;
+    $('#pNv').textContent = n;
+    var lw = $('#lWire'), ow = $('#oWire'), fl = document.createDocumentFragment(), fo = document.createDocumentFragment(), i, p;
+    for (i = 0; i < n; i++) { p = document.createElement('span'); p.className = 'pkt'; p.appendChild(seg('seg-h')); entry(p, false, false); fl.appendChild(p); }
+    if (batch) {
+      p = document.createElement('span'); p.className = 'pkt'; p.style.flexWrap = 'wrap'; p.style.height = 'auto'; p.style.rowGap = '3px';
+      p.appendChild(seg('seg-h'));
+      for (i = 0; i < n; i++) entry(p, quant, trim);
+      Array.prototype.forEach.call(p.children, function (c) { c.style.height = '13px'; });
+      fo.appendChild(p);
+    } else {
+      for (i = 0; i < n; i++) { p = document.createElement('span'); p.className = 'pkt'; p.appendChild(seg('seg-h')); entry(p, quant, trim); fo.appendChild(p); }
+    }
+    lw.replaceChildren(fl); ow.replaceChildren(fo);
+    $('#lSend').textContent = n; $('#lHead').textContent = n;
+    $('#oSend').textContent = batch ? 1 : n; $('#oHead').textContent = batch ? 1 : n;
+    $('#oTitle').textContent = batch ? '단일 배칭 송신' : '개별 송신 (배칭 꺼짐)';
+  }
+  ['pN', 'tBatch', 'tQuant', 'tTrim'].forEach(function (id) { $('#' + id).addEventListener('input', renderPacket); });
+  renderPacket();
+
+  /* 3. 풀 */
+  var MAX_WAVE = 12, SEED = 20260302, pool, st;
+  function pick(scn, wave, i) {
+    if (scn !== 'mixed') return scn;
+    var h = (SEED ^ Math.imul(wave, 73856093) ^ Math.imul(i + 1, 19349663)) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+    return ['instant', 'duration', 'infinite'][(h >>> 8) % 3];
+  }
+  function resetPool() { pool = []; st = { wave: 0, g: 0, o: 0, hit: 0, miss: 0, n: 0 }; }
+  function applyWave() {
+    if (st.wave >= MAX_WAVE) return;
+    var scn = $('#scn').value, n = +$('#poolN').value, i, k, obj, type;
+    st.wave++; st.n = n;
+    pool.forEach(function (o) { o.state = o.until < st.wave ? 'free' : 'busy'; });
+    for (i = 0; i < n; i++) {
+      type = pick(scn, st.wave, i);
+      st.g++;
+      obj = null;
+      for (k = 0; k < pool.length; k++) if (pool[k].state === 'free') { obj = pool[k]; break; }
+      if (obj) { st.hit++; obj.state = 'reused'; }
+      else { st.miss++; st.o++; obj = { state: 'new' }; pool.push(obj); }
+      obj.until = type === 'instant' ? st.wave : type === 'duration' ? st.wave + 2 : Infinity;
+    }
+  }
+  function renderPool() {
+    var g = document.createDocumentFragment(), o = document.createDocumentFragment(), i, c;
+    for (i = 0; i < st.n; i++) { c = document.createElement('span'); c.className = 'cell new'; g.appendChild(c); }
+    pool.forEach(function (p) { c = document.createElement('span'); c.className = 'cell ' + (p.state === 'reused' ? 'busy' : p.state); o.appendChild(c); });
+    $('#gCells').replaceChildren(g); $('#oCells').replaceChildren(o);
+    $('#waveNo').textContent = st.wave; $('#gAlloc').textContent = st.g; $('#oAlloc').textContent = st.o;
+    $('#hit').textContent = st.hit; $('#miss').textContent = st.miss;
+    var tot = st.hit + st.miss;
+    $('#hitRate').textContent = tot ? Math.round(st.hit / tot * 100) + '%' : '0%';
+    $('#allocDiff').textContent = st.g ? '−' + Math.round((1 - st.o / st.g) * 100) + '%' : '0%';
+    $('#waveBtn').disabled = st.wave >= MAX_WAVE;
+    $('#poolNv').textContent = $('#poolN').value;
+  }
+  function seedPool(waves) { resetPool(); for (var i = 0; i < waves; i++) applyWave(); renderPool(); }
+  $('#waveBtn').addEventListener('click', function () { applyWave(); renderPool(); });
+  $('#poolReset').addEventListener('click', function () { seedPool(0); });
+  $('#scn').addEventListener('change', function () { seedPool(0); });
+  $('#poolN').addEventListener('input', function () { seedPool(0); });
+  seedPool(4);
+
+  /* 4. 측정 통제 */
+  Array.prototype.forEach.call(document.querySelectorAll('.ctlsw'), function (sw) {
+    sw.addEventListener('change', function () { document.getElementById(sw.dataset.bar).classList.toggle('clean', sw.checked); });
+  });
+  $('#chrono').addEventListener('change', function (e) {
+    $('#chronoOut').textContent = e.target.checked
+      ? '같은 구간을 FPlatformTime과 chrono로 함께 쟀고 두 값이 거의 일치했다. 시간 기록 자체는 믿을 수 있다.'
+      : 'FPlatformTime 하나로만 측정 중. 기록 과정의 오류를 확인할 방법이 없다.';
+  });
+
+  /* 5. 스윕 */
+  var SCN = ['Duration', 'Instant', 'Infinite', 'Mixed'], LADDER = [100, 200, 400, 800, 1600], runId = 0;
+  var tbl = $('#sweepTbl'), stepEls = $('#steps').children, log = $('#log');
+  function buildTable() {
+    var h = '<tr><th>시나리오 \\ N</th>' + LADDER.map(function (n) { return '<th>' + n + '</th>'; }).join('') + '</tr>';
+    SCN.forEach(function (s, r) {
+      h += '<tr><th>' + s + '</th>' + LADDER.map(function (n, c) { return '<td id="c' + r + '_' + c + '">대기</td>'; }).join('') + '</tr>';
+    });
+    tbl.innerHTML = h;
+  }
+  function cell(r, c) { return document.getElementById('c' + r + '_' + c); }
+  function setStep(k) { Array.prototype.forEach.call(stepEls, function (li, i) { li.classList.toggle('on', i === k); }); }
+  function say(t) { log.textContent += t + '\n'; log.scrollTop = log.scrollHeight; }
+  function sleep(ms) { return reduce ? Promise.resolve() : new Promise(function (r) { setTimeout(r, ms); }); }
+  async function run(instant) {
+    var my = ++runId, guard = $('#guard').checked, r, c, k, td, rows = 0;
+    var wait = instant ? function () { return Promise.resolve(); } : sleep;
+    buildTable(); log.textContent = ''; $('#runBtn').disabled = !instant;
+    say('> StressSweepChain  (구성당 10회 반복, 시드 고정)');
+    for (r = 0; r < SCN.length; r++) {
+      for (c = 0; c < LADDER.length; c++) {
+        td = cell(r, c); td.className = 'run'; td.textContent = '측정';
+        for (k = 0; k < 5; k++) { setStep(k); await wait(55); if (my !== runId) return; }
+        if (guard && SCN[r] === 'Infinite' && LADDER[c] === 800) {
+          td.className = 'abort'; td.textContent = '250ms 초과';
+          say(SCN[r] + ', N=' + LADDER[c] + ': 최악 프레임 250ms 초과 → 시나리오 중단');
+          for (k = c + 1; k < LADDER.length; k++) { cell(r, k).className = 'skip'; cell(r, k).textContent = '건너뜀'; }
+          break;
+        }
+        td.className = 'done'; td.textContent = '기록'; rows++;
+        say(SCN[r] + ', N=' + LADDER[c] + ': summary CSV 1행 기록');
+      }
+    }
+    setStep(-1);
+    say('> 완료. summary CSV ' + rows + '행, 프레임별 CSV(FPS / ApplyMs / 할당 / 패킷 / 풀 Hit/Miss) 저장');
+    $('#runBtn').disabled = false; $('#runBtn').textContent = '다시 실행';
+  }
+  $('#runBtn').addEventListener('click', function () { run(false); });
+  run(true);
+})();
+</script>
+</body>
+</html>
