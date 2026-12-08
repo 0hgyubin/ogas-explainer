@@ -158,8 +158,6 @@ label.sw input { accent-color: var(--accent); width: 17px; height: 17px; }
 .sweep td { height: 34px; text-align: center; border-radius: 5px; background: var(--soft); font-family: var(--font-mono); font-size: 0.8rem; border: 1.5px solid transparent; }
 .sweep td.run { border-color: var(--ogas); }
 .sweep td.done { background: var(--ogas); color: var(--surface); }
-.sweep td.abort { background: var(--bad); color: var(--surface); }
-.sweep td.skip { color: var(--muted); border: 1.5px dashed var(--line); background: transparent; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; counter-reset: s; }
 .steps li { counter-increment: s; font-size: 0.8rem; border: 1px solid var(--line); border-radius: 999px; padding: 2px 11px; color: var(--muted); background: var(--surface); }
 .steps li::before { content: counter(s) " "; font-family: var(--font-mono); font-weight: 600; }
@@ -400,15 +398,14 @@ footer { font-size: 0.82rem; color: var(--muted); padding: 4px 2px 0; }
 </section>
 
 <section class="card" id="sweep">
-  <div class="sec-head"><span class="no">5</span><h2>문제와 해결: 실험 자동화</h2></div>
+  <div class="sec-head"><span class="no">5</span><h2>실험 자동화 파이프라인</h2></div>
   <dl class="story">
     <div class="ask"><dt>요구</dt><dd>시나리오 4종과 부하 5단계를 구성마다 10회씩 반복해야 했습니다. 손으로 조작하면 실험 순서와 측정 시간이 매번 달라졌습니다.</dd></div>
-    <div class="fix"><dt>해결</dt><dd>스폰부터 CSV 저장까지를 콘솔 명령 하나로 묶었습니다. 시드를 고정해 표준 GAS와 OGAS가 같은 순서로 이펙트를 발생시킵니다. 프레임이 크게 멈추는 단계가 나오면 그 시나리오를 중단하고 다음 시나리오로 넘어갑니다. 결과적으로 <b>명령 하나로 전체 구성을 같은 절차로 측정</b>하고, 프레임별 값과 요약을 CSV로 남깁니다.</dd></div>
+    <div class="fix"><dt>해결</dt><dd>스폰부터 CSV 저장까지를 콘솔 명령 하나로 묶었습니다. 시드를 고정해 표준 GAS와 OGAS가 같은 순서로 이펙트를 발생시킵니다. 결과적으로 <b>명령 하나로 전체 구성을 같은 절차로 측정</b>하고, 프레임별 값과 요약을 CSV로 남깁니다.</dd></div>
   </dl>
   <div class="panel">
     <div class="row">
       <button class="primary" id="runBtn" type="button">StressSweepChain 실행</button>
-      <label class="sw"><input type="checkbox" id="guard"> Infinite, N=800에서 프레임이 크게 멈추는 상황 넣기</label>
     </div>
     <ol class="steps" id="steps">
       <li>스폰</li><li>타깃 동기화 대기</li><li>측정</li><li>CSV 1행 기록</li><li>정리</li>
@@ -543,7 +540,7 @@ footer { font-size: 0.82rem; color: var(--muted); padding: 4px 2px 0; }
   function say(t) { log.textContent += t + '\n'; log.scrollTop = log.scrollHeight; }
   function sleep(ms) { return reduce ? Promise.resolve() : new Promise(function (r) { setTimeout(r, ms); }); }
   async function run(instant) {
-    var my = ++runId, guard = $('#guard').checked, r, c, k, td, rows = 0;
+    var my = ++runId, r, c, k, td, rows = 0;
     var wait = instant ? function () { return Promise.resolve(); } : sleep;
     buildTable(); log.textContent = ''; $('#runBtn').disabled = !instant;
     say('> StressSweepChain  (구성당 10회 반복, 시드 고정)');
@@ -551,12 +548,6 @@ footer { font-size: 0.82rem; color: var(--muted); padding: 4px 2px 0; }
       for (c = 0; c < LADDER.length; c++) {
         td = cell(r, c); td.className = 'run'; td.textContent = '측정';
         for (k = 0; k < 5; k++) { setStep(k); await wait(55); if (my !== runId) return; }
-        if (guard && SCN[r] === 'Infinite' && LADDER[c] === 800) {
-          td.className = 'abort'; td.textContent = '프레임 정지';
-          say(SCN[r] + ', N=' + LADDER[c] + ': 프레임 정지 감지 → 시나리오 중단');
-          for (k = c + 1; k < LADDER.length; k++) { cell(r, k).className = 'skip'; cell(r, k).textContent = '건너뜀'; }
-          break;
-        }
         td.className = 'done'; td.textContent = '기록'; rows++;
         say(SCN[r] + ', N=' + LADDER[c] + ': summary CSV 1행 기록');
       }
